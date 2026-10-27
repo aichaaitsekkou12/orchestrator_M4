@@ -1,0 +1,4 @@
+# SQUELETTE D'ARCHITECTURE : aucune logique ici. À implémenter par le membre responsable.
+# 
+#
+# ROLE : CI : checkout, Python 3.12, installation, `manage.py check`, `manage.py test`, puis job `docker build`.

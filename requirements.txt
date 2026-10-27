@@ -1,0 +1,3 @@
+# Django, djangorestframework, requests, gunicorn.
+# Dépendances attendues (versions bornées à fixer à l'implémentation) :
+# Django 5.2 + DRF, requests/httpx pour appeler M1 et M2, simulateurs en bibliothèque standard

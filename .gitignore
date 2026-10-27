@@ -1,0 +1,4 @@
+# SQUELETTE D'ARCHITECTURE : aucune logique ici. À implémenter par le membre responsable.
+# 
+#
+# ROLE : Ignore .env, environnements virtuels, caches Python, bases locales.

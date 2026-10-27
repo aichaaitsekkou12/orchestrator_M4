@@ -1,0 +1,4 @@
+# SQUELETTE D'ARCHITECTURE : aucune logique ici. À implémenter par le membre responsable.
+# 
+#
+# ROLE : Exclut .git, .env, caches, docs lourds de l'image Docker.
