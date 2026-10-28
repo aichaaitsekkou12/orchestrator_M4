@@ -1,4 +1,96 @@
-"""ROLE : Transport de l'état sans lecture ni modification, types question/diagnosis.
+﻿import json
+from unittest.mock import patch
 
-SQUELETTE D'ARCHITECTURE : aucune logique ici. À implémenter par le membre responsable.
-"""
+from django.test import SimpleTestCase, override_settings
+from rest_framework.test import APIRequestFactory
+
+from orchestrator.views import OrchestrateView
+
+
+@override_settings(INTERNAL_TOKEN="dev-internal-token", M2_DIAGNOSIS_TIMEOUT_S=10)
+class DiagnosisTransportTests(SimpleTestCase):
+    def setUp(self):
+        self.factory = APIRequestFactory()
+        self.view = OrchestrateView.as_view()
+
+    def send_request(self, payload):
+        request = self.factory.post(
+            "/v1/orchestrate",
+            payload,
+            format="json",
+            HTTP_X_INTERNAL_TOKEN="dev-internal-token",
+            HTTP_X_REQUEST_ID="transport-test-001",
+        )
+        return self.view(request)
+
+    @patch("orchestrator.views.call_service")
+    def test_initial_symptom_is_forwarded_to_m2(self, mock_call):
+        mock_call.return_value = {
+            "state": "in_progress",
+            "diagnosis_state": "STATE-001",
+            "answer": "Depuis quand ?",
+        }
+        response = self.send_request({
+            "request_id": "transport-test-001",
+            "intent": "symptom_question",
+            "message": "J'ai mal à la tête",
+            "parameters": {},
+            "intent_confidence": 0.9,
+        })
+
+        self.assertEqual(response.status_code, 200)
+        kwargs = mock_call.call_args.kwargs
+        self.assertEqual(kwargs["service"], "M2")
+        self.assertEqual(kwargs["endpoint"], "/v1/diagnosis/steps")
+        self.assertEqual(
+            kwargs["payload"]["symptom"],
+            "J'ai mal à la tête",
+        )
+        self.assertNotIn("diagnosis_state", kwargs["payload"])
+
+    @patch("orchestrator.views.call_service")
+    def test_followup_state_and_answer_are_forwarded_unchanged(self, mock_call):
+        original_state = '{"step": 2, "nested": [1, 2], "token": "ABC"}'
+        original_answer = "Depuis trois jours."
+
+        mock_call.return_value = {
+            "state": "final",
+            "diagnosis_state": original_state,
+            "answer": "Étape terminée",
+        }
+
+        response = self.send_request({
+            "request_id": "transport-test-002",
+            "intent": "symptom_question",
+            "message": "Question de suivi",
+            "parameters": {},
+            "intent_confidence": 0.95,
+            "diagnosis_state": original_state,
+            "answer": original_answer,
+        })
+
+        self.assertEqual(response.status_code, 200)
+        forwarded = mock_call.call_args.kwargs["payload"]
+        self.assertEqual(forwarded["diagnosis_state"], original_state)
+        self.assertEqual(forwarded["answer"], original_answer)
+        self.assertEqual(json.loads(response.content)["type"], "diagnosis")
+
+    @patch("orchestrator.views.call_service")
+    def test_in_progress_response_is_normalized_as_question(self, mock_call):
+        mock_call.return_value = {
+            "state": "in_progress",
+            "diagnosis_state": "STATE-002",
+            "answer": "Quel âge avez-vous ?",
+        }
+
+        response = self.send_request({
+            "request_id": "transport-test-003",
+            "intent": "symptom_question",
+            "message": "J'ai de la fièvre",
+            "parameters": {},
+            "intent_confidence": 0.9,
+        })
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(json.loads(response.content)["type"], "question")
+

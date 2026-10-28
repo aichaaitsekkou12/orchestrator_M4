@@ -1,4 +1,8 @@
-"""ROLE : Routes racine : /health sans jeton, puis le préfixe versionné du service.
 
-SQUELETTE D'ARCHITECTURE : aucune logique ici. À implémenter par le membre responsable.
-"""
+"""Routes racine du service M4."""
+
+from django.urls import include, path
+
+urlpatterns = [
+    path("", include("orchestrator.urls")),
+]
