@@ -1,4 +1,3 @@
-
 """Clients HTTP pour M1 et M2."""
 
 import requests
@@ -8,7 +7,14 @@ from orchestrator.errors import make_api_error
 from orchestrator.validators import validate_service_response
 
 
-def call_service(service, endpoint, payload, request_id, timeout):
+def call_service(
+    service,
+    endpoint,
+    payload,
+    request_id,
+    timeout,
+    idempotent=False,
+):
     if service == "M1":
         base_url = settings.M1_BASE_URL
         token = settings.M1_INTERNAL_TOKEN
@@ -25,7 +31,8 @@ def call_service(service, endpoint, payload, request_id, timeout):
         "Authorization": f"Bearer {token}",
     }
 
-    attempts = 2 if service == "M2" else 1
+    # Retry uniquement si la route est idempotente.
+    attempts = 2 if idempotent else 1
 
     for attempt in range(attempts):
         try:
@@ -40,21 +47,27 @@ def call_service(service, endpoint, payload, request_id, timeout):
             if attempt + 1 < attempts:
                 continue
             raise make_api_error(
-                "SERVICE_TIMEOUT", request_id=request_id
+                "SERVICE_TIMEOUT",
+                request_id=request_id,
+                retryable=idempotent,
             ) from None
 
         except requests.RequestException:
             if attempt + 1 < attempts:
                 continue
             raise make_api_error(
-                "SERVICE_UNAVAILABLE", request_id=request_id
+                "SERVICE_UNAVAILABLE",
+                request_id=request_id,
+                retryable=idempotent,
             ) from None
 
         if response.status_code >= 500:
             if attempt + 1 < attempts:
                 continue
             raise make_api_error(
-                "SERVICE_UNAVAILABLE", request_id=request_id
+                "SERVICE_UNAVAILABLE",
+                request_id=request_id,
+                retryable=idempotent,
             )
 
         if response.status_code == 401:
@@ -70,7 +83,8 @@ def call_service(service, endpoint, payload, request_id, timeout):
             data = response.json()
         except ValueError:
             raise make_api_error(
-                "INVALID_SERVICE_RESPONSE", request_id=request_id
+                "INVALID_SERVICE_RESPONSE",
+                request_id=request_id,
             ) from None
 
         return validate_service_response(
@@ -80,4 +94,8 @@ def call_service(service, endpoint, payload, request_id, timeout):
             endpoint=endpoint,
         )
 
-    raise make_api_error("SERVICE_UNAVAILABLE", request_id=request_id)
+    raise make_api_error(
+        "SERVICE_UNAVAILABLE",
+        request_id=request_id,
+        retryable=idempotent,
+    )

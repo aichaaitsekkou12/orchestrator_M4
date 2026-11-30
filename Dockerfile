@@ -1,4 +1,23 @@
-# SQUELETTE D'ARCHITECTURE : aucune logique ici. À implémenter par le membre responsable.
-# 
-#
-# ROLE : Image python:3.12-slim, utilisateur non-root, installation des dépendances, ENTRYPOINT/CMD gunicorn sur le port 8004, HEALTHCHECK sur /health.
+﻿FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1
+
+WORKDIR /app
+
+RUN addgroup --system app && adduser --system --ingroup app app
+
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY --chown=app:app . .
+
+USER app
+
+EXPOSE 8004
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8004/health', timeout=3)" || exit 1
+
+CMD ["gunicorn", "config.wsgi:application", "--bind", "0.0.0.0:8004", "--workers", "2", "--timeout", "30", "--access-logfile", "-", "--error-logfile", "-"]

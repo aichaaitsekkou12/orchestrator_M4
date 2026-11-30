@@ -1,4 +1,281 @@
-# SQUELETTE D'ARCHITECTURE : aucune logique ici. À implémenter par le membre responsable.
-# 
-#
-# ROLE : Contrat OpenAPI 3.0 de M4.
+﻿openapi: 3.0.3
+
+info:
+  title: M4 Medical Backend Orchestrator API
+  version: 1.0.0
+  description: API contract for routing requests from M3 to M1 and M2.
+
+servers:
+  - url: http://127.0.0.1:8004
+
+paths:
+  /health:
+    get:
+      summary: Check M4 and downstream services health
+      security: []
+      responses:
+        '200':
+          description: Health status
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - status
+                  - services
+                  - routing_table_version
+                properties:
+                  status:
+                    type: string
+                    enum: [ok, degraded]
+                  services:
+                    type: object
+                    properties:
+                      m1:
+                        type: string
+                        enum: [up, down, unknown]
+                      m2:
+                        type: string
+                        enum: [up, down, unknown]
+                  routing_table_version:
+                    type: string
+
+  /v1/routes:
+    get:
+      summary: Get the routing table
+      security:
+        - InternalToken: []
+      responses:
+        '200':
+          description: Available routing rules
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - version
+                  - routes
+                properties:
+                  version:
+                    type: string
+                  routes:
+                    type: array
+                    items:
+                      type: object
+                      required:
+                        - intent
+                        - service
+                        - path
+                        - timeout_s
+                        - idempotent
+                      properties:
+                        intent:
+                          type: string
+                        service:
+                          type: string
+                          enum: [M1, M2]
+                        path:
+                          type: string
+                        timeout_s:
+                          type: number
+                        idempotent:
+                          type: boolean
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /v1/orchestrate:
+    post:
+      summary: Route an already classified request to M1 or M2
+      security:
+        - InternalToken: []
+      parameters:
+        - in: header
+          name: X-Request-ID
+          required: false
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - request_id
+                - intent
+                - message
+              properties:
+                request_id:
+                  type: string
+                  maxLength: 255
+                intent:
+                  type: string
+                  enum:
+                    - appointment
+                    - symptom_question
+                    - general_question
+                    - unknown
+                message:
+                  type: string
+                  minLength: 1
+                  maxLength: 2000
+                parameters:
+                  type: object
+                  default: {}
+                intent_confidence:
+                  type: number
+                  minimum: 0
+                  maximum: 1
+                diagnosis_state:
+                  type: string
+                  minLength: 1
+                  maxLength: 4096
+                  description: Required together with answer for symptom_question continuation.
+                answer:
+                  type: object
+                  description: Required together with diagnosis_state for symptom_question continuation.
+                  required:
+                    - question_id
+                    - value
+                  properties:
+                    question_id:
+                      type: string
+                      minLength: 1
+                    value: {}
+                  additionalProperties: true
+              description: >
+                diagnosis_state and answer must be provided together and
+                are allowed only when intent is symptom_question.
+      responses:
+        '200':
+          description: Successfully normalized downstream response
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - status
+                  - request_id
+                  - intent
+                  - service
+                  - type
+                  - data
+                  - duration_ms
+                properties:
+                  status:
+                    type: string
+                    enum: [success]
+                  request_id:
+                    type: string
+                  intent:
+                    type: string
+                  service:
+                    type: string
+                    enum: [M1, M2]
+                  type:
+                    type: string
+                    enum: [appointment, answer, question, diagnosis]
+                  data:
+                    type: object
+                    additionalProperties: true
+                  duration_ms:
+                    type: number
+
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+        '409':
+          description: Downstream conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+        '422':
+          description: Intent is not routable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+        '502':
+          description: Invalid downstream service response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+        '503':
+          description: Downstream service unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+        '504':
+          description: Downstream service timeout
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+components:
+  securitySchemes:
+    InternalToken:
+      type: apiKey
+      in: header
+      name: X-Internal-Token
+
+  schemas:
+    ErrorResponse:
+      type: object
+      required:
+        - status
+        - request_id
+        - error
+      properties:
+        status:
+          type: string
+          enum: [error]
+        request_id:
+          type: string
+        error:
+          type: object
+          required:
+            - code
+            - message
+            - retryable
+            - details
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+            retryable:
+              type: boolean
+            details:
+              type: object
+              nullable: true
+              additionalProperties: true

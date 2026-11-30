@@ -1,7 +1,9 @@
+﻿
+"""Table de routage versionnÃ©e des intentions autorisÃ©es."""
 
-"""Table de routage versionnée des intentions autorisées."""
+from django.conf import settings
 
-ROUTING_TABLE_VERSION = "1.0.0"
+ROUTING_TABLE_VERSION = settings.ROUTING_TABLE_VERSION
 
 ROUTES = {
     "appointment": {
@@ -28,7 +30,7 @@ ROUTES = {
         "path": "/v1/questions/general",
         "endpoint": "/v1/questions/general",
         "timeout_setting": "M2_GENERAL_TIMEOUT_S",
-        "timeout_s": 5,
+        "timeout_s": 20,
         "idempotent": True,
     },
 }
@@ -39,14 +41,15 @@ def get_route(intent):
 
 
 def public_routes():
-    """Expose uniquement les informations publiques de routage."""
+    """Expose les informations publiques avec les timeouts effectifs."""
     return [
         {
             "intent": route["intent"],
             "service": route["service"],
             "path": route["path"],
-            "timeout_s": route["timeout_s"],
+            "timeout_s": getattr(settings, route["timeout_setting"]),
             "idempotent": route["idempotent"],
         }
         for route in ROUTES.values()
     ]
+

@@ -1,4 +1,16 @@
-# SQUELETTE D'ARCHITECTURE : aucune logique ici. À implémenter par le membre responsable.
-# 
-#
-# ROLE : Exclut .git, .env, caches, docs lourds de l'image Docker.
+﻿.git
+.github
+.venv
+venv
+__pycache__
+*.py[cod]
+.env
+.env.*
+!.env.example
+db.sqlite3
+.pytest_cache
+.coverage
+htmlcov
+*.bak
+*.bak2
+*.tmp

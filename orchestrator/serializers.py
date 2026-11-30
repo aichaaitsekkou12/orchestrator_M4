@@ -1,7 +1,6 @@
-
 from rest_framework import serializers
 
-
+from django.conf import settings
 class OrchestrationRequestSerializer(serializers.Serializer):
     """Validate incoming orchestration requests."""
 
@@ -24,15 +23,17 @@ class OrchestrationRequestSerializer(serializers.Serializer):
     message = serializers.CharField(
         required=True,
         allow_blank=False,
-        max_length=2000,
+        trim_whitespace=True,
+        max_length=settings.MAX_MESSAGE_CHARS,
     )
 
     parameters = serializers.DictField(
-        required=True,
+        required=False,
+        default=dict,
     )
 
     intent_confidence = serializers.FloatField(
-        required=True,
+        required=False,
         min_value=0,
         max_value=1,
     )
@@ -40,34 +41,23 @@ class OrchestrationRequestSerializer(serializers.Serializer):
     diagnosis_state = serializers.CharField(
         required=False,
         allow_blank=False,
-        max_length=4096,
+        max_length=settings.MAX_STATE_CHARS,
     )
 
-    answer = serializers.CharField(
+    answer = serializers.DictField(
         required=False,
-        allow_blank=False,
-        max_length=2000,
     )
 
     def validate(self, attrs):
         intent = attrs["intent"]
 
-        # diagnosis_state and answer are allowed only
-        # for symptom_question.
         if intent != "symptom_question":
-            if "diagnosis_state" in attrs:
-                raise serializers.ValidationError({
-                    "diagnosis_state":
-                        "Allowed only for symptom_question."
-                })
+            if "diagnosis_state" in attrs or "answer" in attrs:
+                raise serializers.ValidationError(
+                    "diagnosis_state and answer are allowed only "
+                    "for symptom_question."
+                )
 
-            if "answer" in attrs:
-                raise serializers.ValidationError({
-                    "answer":
-                        "Allowed only for symptom_question."
-                })
-
-        # A continuation requires both fields.
         if intent == "symptom_question":
             has_state = "diagnosis_state" in attrs
             has_answer = "answer" in attrs
@@ -76,5 +66,25 @@ class OrchestrationRequestSerializer(serializers.Serializer):
                 raise serializers.ValidationError(
                     "diagnosis_state and answer must be provided together."
                 )
+
+            if has_answer:
+                answer = attrs["answer"]
+
+                if "question_id" not in answer or "value" not in answer:
+                    raise serializers.ValidationError({
+                        "answer": (
+                            "answer must contain question_id and value."
+                        )
+                    })
+
+                if (
+                    not isinstance(answer["question_id"], str)
+                    or not answer["question_id"].strip()
+                ):
+                    raise serializers.ValidationError({
+                        "answer": {
+                            "question_id": "A non-empty string is required."
+                        }
+                    })
 
         return attrs

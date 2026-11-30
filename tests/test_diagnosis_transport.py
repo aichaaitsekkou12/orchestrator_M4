@@ -51,7 +51,10 @@ class DiagnosisTransportTests(SimpleTestCase):
     @patch("orchestrator.views.call_service")
     def test_followup_state_and_answer_are_forwarded_unchanged(self, mock_call):
         original_state = '{"step": 2, "nested": [1, 2], "token": "ABC"}'
-        original_answer = "Depuis trois jours."
+        original_answer = {
+            "question_id": "Q-002",
+            "value": "Depuis trois jours.",
+        }
 
         mock_call.return_value = {
             "state": "final",
