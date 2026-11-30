@@ -1,6 +1,10 @@
-from rest_framework import serializers
 
 from django.conf import settings
+from rest_framework import serializers
+
+from orchestrator.routing import get_route
+
+
 class OrchestrationRequestSerializer(serializers.Serializer):
     """Validate incoming orchestration requests."""
 
@@ -10,14 +14,10 @@ class OrchestrationRequestSerializer(serializers.Serializer):
         max_length=255,
     )
 
-    intent = serializers.ChoiceField(
-        choices=[
-            "appointment",
-            "symptom_question",
-            "general_question",
-            "unknown",
-        ],
+    intent = serializers.CharField(
         required=True,
+        allow_blank=False,
+        max_length=64,
     )
 
     message = serializers.CharField(
@@ -47,6 +47,17 @@ class OrchestrationRequestSerializer(serializers.Serializer):
     answer = serializers.DictField(
         required=False,
     )
+
+    def validate_intent(self, value):
+        if value == "unknown":
+            return value
+
+        if get_route(value) is None:
+            raise serializers.ValidationError(
+                "This intent is not configured in the routing table."
+            )
+
+        return value
 
     def validate(self, attrs):
         intent = attrs["intent"]

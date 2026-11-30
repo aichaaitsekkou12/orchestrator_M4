@@ -19,7 +19,7 @@ class DiagnosisTransportTests(SimpleTestCase):
             payload,
             format="json",
             HTTP_X_INTERNAL_TOKEN="dev-internal-token",
-            HTTP_X_REQUEST_ID="transport-test-001",
+            HTTP_X_REQUEST_ID=payload["request_id"],
         )
         return self.view(request)
 

@@ -74,7 +74,7 @@ def call_service(
             raise make_api_error("UNAUTHORIZED", request_id=request_id)
 
         if response.status_code == 409:
-            raise make_api_error("CONFLICT", request_id=request_id)
+            raise make_api_error("BUSINESS_ERROR", request_id=request_id)
 
         if response.status_code >= 400:
             raise make_api_error("INVALID_REQUEST", request_id=request_id)

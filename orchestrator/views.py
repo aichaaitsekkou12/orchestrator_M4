@@ -27,10 +27,16 @@ logger = logging.getLogger("m4")
 
 
 def get_request_id(request, payload=None):
-    """Récupère le request_id sans journaliser le contenu métier."""
+    """Priorité au header X-Request-ID, puis au body."""
+    header_request_id = request.headers.get("X-Request-ID", "").strip()
+
+    if header_request_id:
+        return header_request_id
+
     if payload and payload.get("request_id"):
         return payload["request_id"]
-    return request.headers.get("X-Request-ID", "unknown")
+
+    return "unknown"
 
 
 def api_error_response(error, request_id):
@@ -82,6 +88,18 @@ class OrchestrateView(APIView):
         )
         request_id = get_request_id(request, request_payload)
 
+        header_request_id = request.headers.get("X-Request-ID", "").strip()
+        body_request_id = (
+            request_payload.get("request_id")
+            if request_payload else None
+        )
+
+        if header_request_id and body_request_id and header_request_id != body_request_id:
+            return api_error_response(
+                make_api_error("INVALID_REQUEST", request_id=header_request_id),
+                header_request_id,
+            )
+
         start_time = time.monotonic()
         serializer = OrchestrationRequestSerializer(data=request.data)
 
@@ -120,7 +138,6 @@ class OrchestrateView(APIView):
 
         if intent == "symptom_question":
             if "diagnosis_state" in payload:
-                # Transmettre l'état sans le lire ni le modifier.
                 downstream_payload["diagnosis_state"] = payload["diagnosis_state"]
                 downstream_payload["answer"] = payload["answer"]
             else:

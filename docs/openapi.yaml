@@ -116,6 +116,7 @@ paths:
                   type: string
                   enum:
                     - appointment
+                    - image_generation
                     - symptom_question
                     - general_question
                     - unknown
@@ -164,7 +165,6 @@ paths:
                   - service
                   - type
                   - data
-                  - duration_ms
                 properties:
                   status:
                     type: string
@@ -175,15 +175,18 @@ paths:
                     type: string
                   service:
                     type: string
-                    enum: [M1, M2]
+                    enum:
+                      - medical-appointment-image-service
+                      - medical-knowledge-service
                   type:
                     type: string
-                    enum: [appointment, answer, question, diagnosis]
+                    enum: [appointment, image, answer, question, diagnosis, clarification]
                   data:
                     type: object
                     additionalProperties: true
                   duration_ms:
-                    type: number
+                    type: integer
+                    minimum: 0
 
         '400':
           description: Invalid request

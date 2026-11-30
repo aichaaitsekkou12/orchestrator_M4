@@ -1,4 +1,4 @@
-class ApiError(Exception):
+﻿class ApiError(Exception):
     def __init__(
         self,
         code,
@@ -26,7 +26,7 @@ ERROR_CATALOG = {
     "SERVICE_UNAVAILABLE": (503, "Service unavailable", False),
     "SERVICE_TIMEOUT": (504, "Service timeout", False),
     "INTERNAL_ERROR": (500, "Internal server error", False),
-    "CONFLICT": (409, "Conflict", False),
+    "BUSINESS_ERROR": (409, "Conflict", False),
     "INTENT_NOT_ROUTABLE": (422, "Intent is not routable", False),
 }
 

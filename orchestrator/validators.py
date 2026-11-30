@@ -20,7 +20,12 @@ def validate_service_response(
     if not isinstance(data, dict) or not data:
         invalid_response(request_id)
 
-    if service == "M1":
+    if service == "M1" and endpoint == "/v1/images/requests":
+        # M1 image response schema must be confirmed from its contract.
+        # Until then, preserve any non-empty JSON object unchanged.
+        pass
+
+    elif service == "M1":
         if not isinstance(data.get("status"), str):
             invalid_response(request_id)
         if not isinstance(data.get("message"), str):

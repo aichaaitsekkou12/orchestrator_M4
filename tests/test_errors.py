@@ -26,7 +26,7 @@ class APIErrorTests(SimpleTestCase):
             payload,
             format="json",
             HTTP_X_INTERNAL_TOKEN=token,
-            HTTP_X_REQUEST_ID="error-test-001",
+            HTTP_X_REQUEST_ID=payload["request_id"],
         )
         return OrchestrateView.as_view()(request)
 

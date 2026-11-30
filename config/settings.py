@@ -72,10 +72,12 @@ M2_BASE_URL = os.getenv("M2_BASE_URL", "http://m2:8002")
 M2_INTERNAL_TOKEN = os.getenv("M2_INTERNAL_TOKEN", "")
 
 M1_TIMEOUT_S = float(os.getenv("M1_TIMEOUT_S", "5"))
+M1_IMAGE_TIMEOUT_S = float(os.getenv("M1_IMAGE_TIMEOUT_S", "60"))
 M2_GENERAL_TIMEOUT_S = float(os.getenv("M2_GENERAL_TIMEOUT_S", "20"))
 M2_DIAGNOSIS_TIMEOUT_S = float(os.getenv("M2_DIAGNOSIS_TIMEOUT_S", "10"))
 
 ROUTING_TABLE_VERSION = os.getenv("ROUTING_TABLE_VERSION", "1.0.0")
+ROUTING_TABLE_JSON = os.getenv("ROUTING_TABLE_JSON", "{}")
 MAX_MESSAGE_CHARS = int(os.getenv("MAX_MESSAGE_CHARS", "2000"))
 MAX_STATE_CHARS = int(os.getenv("MAX_STATE_CHARS", "4096"))
 
