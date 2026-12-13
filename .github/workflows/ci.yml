@@ -1,4 +1,4 @@
-﻿name: M4 CI
+name: M4 CI
 
 on:
   push:
@@ -14,8 +14,8 @@ jobs:
       DJANGO_DEBUG: "1"
       DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1
       INTERNAL_TOKEN: ci-only-internal-token
-      M1_INTERNAL_TOKEN: ci-only-m1-token
-      M2_INTERNAL_TOKEN: ci-only-m2-token
+      M1_INTERNAL_TOKEN: dev-m1-token
+      M2_INTERNAL_TOKEN: dev-m2-token
 
     steps:
       - name: Checkout repository
