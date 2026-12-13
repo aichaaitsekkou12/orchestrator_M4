@@ -274,3 +274,42 @@ class ResilienceTests(SimpleTestCase):
             kwargs["headers"]["Authorization"],
             "Bearer dev-m2-token",
         )
+
+    @patch("orchestrator.clients.requests.post")
+    def test_business_error_returns_409(self, mock_post):
+        mock_post.return_value = self.response(409)
+
+        with self.assertRaises(Exception) as context:
+            call_service(
+                service="M1",
+                endpoint="/v1/appointments/requests",
+                payload={"message": "Test"},
+                request_id="resilience-014",
+                timeout=5,
+                idempotent=False,
+            )
+
+        self.assertEqual(context.exception.code, "BUSINESS_ERROR")
+        self.assertEqual(context.exception.status_code, 409)
+        self.assertEqual(mock_post.call_count, 1)
+
+    @patch("orchestrator.clients.requests.post")
+    def test_exhausted_m2_timeouts_returns_504(self, mock_post):
+        mock_post.side_effect = [
+            requests.Timeout(),
+            requests.Timeout(),
+        ]
+
+        with self.assertRaises(Exception) as context:
+            call_service(
+                service="M2",
+                endpoint="/v1/questions/general",
+                payload={"question": "Test"},
+                request_id="resilience-015",
+                timeout=20,
+                idempotent=True,
+            )
+
+        self.assertEqual(context.exception.code, "SERVICE_TIMEOUT")
+        self.assertEqual(context.exception.status_code, 504)
+        self.assertEqual(mock_post.call_count, 2)
