@@ -17,16 +17,7 @@ DEFAULT_ROUTES = {
         "path": "/v1/appointments/requests",
         "endpoint": "/v1/appointments/requests",
         "timeout_setting": "M1_TIMEOUT_S",
-        "timeout_s": 5,
-        "idempotent": False,
-    },
-    "image_generation": {
-        "intent": "image_generation",
-        "service": "M1",
-        "path": "/v1/images/requests",
-        "endpoint": "/v1/images/requests",
-        "timeout_setting": "M1_IMAGE_TIMEOUT_S",
-        "timeout_s": settings.M1_IMAGE_TIMEOUT_S,
+        "timeout_s": settings.M1_TIMEOUT_S,
         "idempotent": False,
     },
     "symptom_question": {
@@ -35,7 +26,7 @@ DEFAULT_ROUTES = {
         "path": "/v1/diagnosis/steps",
         "endpoint": "/v1/diagnosis/steps",
         "timeout_setting": "M2_DIAGNOSIS_TIMEOUT_S",
-        "timeout_s": 10,
+        "timeout_s": settings.M2_DIAGNOSIS_TIMEOUT_S,
         "idempotent": True,
     },
     "general_question": {
@@ -44,7 +35,7 @@ DEFAULT_ROUTES = {
         "path": "/v1/questions/general",
         "endpoint": "/v1/questions/general",
         "timeout_setting": "M2_GENERAL_TIMEOUT_S",
-        "timeout_s": 20,
+        "timeout_s": settings.M2_GENERAL_TIMEOUT_S,
         "idempotent": True,
     },
 }
@@ -53,13 +44,15 @@ ALLOWED_NEW_INTENT_ENDPOINT = "/v1/questions/general"
 
 
 def load_configured_routes():
-    """Load additional intents without replacing the default routes."""
+    """Load additional intents without replacing default routes."""
     raw_config = settings.ROUTING_TABLE_JSON
 
     try:
         additional_routes = json.loads(raw_config)
     except (TypeError, json.JSONDecodeError) as exc:
-        raise ValueError("ROUTING_TABLE_JSON must contain valid JSON.") from exc
+        raise ValueError(
+            "ROUTING_TABLE_JSON must contain valid JSON."
+        ) from exc
 
     if not isinstance(additional_routes, dict):
         raise ValueError("ROUTING_TABLE_JSON must be a JSON object.")
@@ -78,10 +71,14 @@ def load_configured_routes():
         if not isinstance(intent, str) or not re.fullmatch(
             r"[a-z][a-z0-9_]{1,63}", intent
         ):
-            raise ValueError(f"Invalid additional intent name: {intent!r}.")
+            raise ValueError(
+                f"Invalid additional intent name: {intent!r}."
+            )
 
         if not isinstance(config, dict):
-            raise ValueError(f"Invalid configuration for intent '{intent}'.")
+            raise ValueError(
+                f"Invalid configuration for intent '{intent}'."
+            )
 
         required_fields = {
             "service",
@@ -139,7 +136,9 @@ def validate_routing_config(routes=None):
     routes = ROUTES if routes is None else routes
 
     if not isinstance(routes, dict) or not routes:
-        raise ValueError("Routing configuration must be a non-empty dictionary.")
+        raise ValueError(
+            "Routing configuration must be a non-empty dictionary."
+        )
 
     required_fields = {
         "intent",
@@ -154,7 +153,6 @@ def validate_routing_config(routes=None):
     allowed_endpoints = {
         "M1": {
             "/v1/appointments/requests",
-            "/v1/images/requests",
         },
         "M2": {
             "/v1/questions/general",
@@ -164,7 +162,9 @@ def validate_routing_config(routes=None):
 
     for intent, route in routes.items():
         if not isinstance(route, dict):
-            raise ValueError(f"Invalid route configuration for '{intent}'.")
+            raise ValueError(
+                f"Invalid route configuration for '{intent}'."
+            )
 
         missing = required_fields - route.keys()
         if missing:
@@ -174,11 +174,15 @@ def validate_routing_config(routes=None):
             )
 
         if route["intent"] != intent:
-            raise ValueError(f"Route intent mismatch for '{intent}'.")
+            raise ValueError(
+                f"Route intent mismatch for '{intent}'."
+            )
 
         service = route["service"]
         if service not in allowed_endpoints:
-            raise ValueError(f"Invalid service for route '{intent}'.")
+            raise ValueError(
+                f"Invalid service for route '{intent}'."
+            )
 
         for field in ("path", "endpoint"):
             value = route[field]
@@ -187,7 +191,9 @@ def validate_routing_config(routes=None):
                 or value not in allowed_endpoints[service]
                 or not value.startswith("/")
             ):
-                raise ValueError(f"Invalid {field} for route '{intent}'.")
+                raise ValueError(
+                    f"Invalid {field} for route '{intent}'."
+                )
 
         if route["path"] != route["endpoint"]:
             raise ValueError(
@@ -198,15 +204,20 @@ def validate_routing_config(routes=None):
         if not isinstance(timeout_setting, str) or not hasattr(
             settings, timeout_setting
         ):
-            raise ValueError(f"Unknown timeout setting for route '{intent}'.")
+            raise ValueError(
+                f"Unknown timeout setting for route '{intent}'."
+            )
 
         configured_timeout = getattr(settings, timeout_setting)
+
         if (
             isinstance(configured_timeout, bool)
             or not isinstance(configured_timeout, Real)
             or configured_timeout <= 0
         ):
-            raise ValueError(f"Invalid configured timeout for route '{intent}'.")
+            raise ValueError(
+                f"Invalid configured timeout for route '{intent}'."
+            )
 
         timeout_s = route["timeout_s"]
         if (
@@ -214,7 +225,9 @@ def validate_routing_config(routes=None):
             or not isinstance(timeout_s, Real)
             or timeout_s <= 0
         ):
-            raise ValueError(f"Invalid timeout_s for route '{intent}'.")
+            raise ValueError(
+                f"Invalid timeout_s for route '{intent}'."
+            )
 
         if timeout_s != configured_timeout:
             raise ValueError(
@@ -223,7 +236,9 @@ def validate_routing_config(routes=None):
             )
 
         if not isinstance(route["idempotent"], bool):
-            raise ValueError(f"Invalid idempotent value for route '{intent}'.")
+            raise ValueError(
+                f"Invalid idempotent value for route '{intent}'."
+            )
 
     return True
 
@@ -241,7 +256,9 @@ def public_routes():
             "intent": route["intent"],
             "service": route["service"],
             "path": route["path"],
-            "timeout_s": getattr(settings, route["timeout_setting"]),
+            "timeout_s": getattr(
+                settings, route["timeout_setting"]
+            ),
             "idempotent": route["idempotent"],
         }
         for route in ROUTES.values()

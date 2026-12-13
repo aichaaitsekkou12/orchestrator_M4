@@ -78,6 +78,38 @@ def log_orchestration(
     }, ensure_ascii=False))
 
 
+def build_downstream_payload(intent, payload, request_id):
+    """Construit la requête selon le contrat du service destinataire."""
+
+    if intent == "appointment":
+        return {
+            "request_id": request_id,
+            "message": payload["message"],
+            "parameters": payload["parameters"],
+        }
+
+    if intent == "symptom_question":
+        if payload.get("diagnosis_state") is not None:
+            return {
+                "request_id": request_id,
+                "diagnosis_state": payload["diagnosis_state"],
+                "answer": payload["answer"],
+            }
+
+        return {
+            "request_id": request_id,
+            "symptom": payload["message"],
+        }
+
+    if intent == "general_question":
+        return {
+            "request_id": request_id,
+            "question": payload["message"],
+        }
+
+    raise ValueError("Unsupported orchestration intent")
+
+
 class OrchestrateView(APIView):
     authentication_classes = []
     permission_classes = [InternalTokenPermission]
@@ -86,22 +118,36 @@ class OrchestrateView(APIView):
         request_payload = (
             request.data if isinstance(request.data, dict) else None
         )
+
         request_id = get_request_id(request, request_payload)
 
-        header_request_id = request.headers.get("X-Request-ID", "").strip()
+        header_request_id = request.headers.get(
+            "X-Request-ID", ""
+        ).strip()
+
         body_request_id = (
             request_payload.get("request_id")
             if request_payload else None
         )
 
-        if header_request_id and body_request_id and header_request_id != body_request_id:
+        if (
+            header_request_id
+            and body_request_id
+            and header_request_id != body_request_id
+        ):
             return api_error_response(
-                make_api_error("INVALID_REQUEST", request_id=header_request_id),
+                make_api_error(
+                    "INVALID_REQUEST",
+                    request_id=header_request_id,
+                ),
                 header_request_id,
             )
 
         start_time = time.monotonic()
-        serializer = OrchestrationRequestSerializer(data=request.data)
+
+        serializer = OrchestrationRequestSerializer(
+            data=request.data
+        )
 
         if not serializer.is_valid():
             return api_error_response(
@@ -116,6 +162,7 @@ class OrchestrateView(APIView):
         payload = serializer.validated_data
         request_id = get_request_id(request, payload)
         intent = payload["intent"]
+
         route = get_route(intent)
 
         if route is None:
@@ -130,18 +177,20 @@ class OrchestrateView(APIView):
         service = route["service"]
         timeout = getattr(settings, route["timeout_setting"])
 
-        downstream_payload = {
-            "request_id": request_id,
-            "message": payload["message"],
-            "parameters": payload["parameters"],
-        }
-
-        if intent == "symptom_question":
-            if "diagnosis_state" in payload:
-                downstream_payload["diagnosis_state"] = payload["diagnosis_state"]
-                downstream_payload["answer"] = payload["answer"]
-            else:
-                downstream_payload["symptom"] = payload["message"]
+        try:
+            downstream_payload = build_downstream_payload(
+                intent=intent,
+                payload=payload,
+                request_id=request_id,
+            )
+        except (KeyError, ValueError):
+            return api_error_response(
+                make_api_error(
+                    "INVALID_REQUEST",
+                    request_id=request_id,
+                ),
+                request_id,
+            )
 
         service_start = time.monotonic()
 
@@ -159,6 +208,7 @@ class OrchestrateView(APIView):
             service_duration_ms = round(
                 (time.monotonic() - service_start) * 1000
             )
+
             log_orchestration(
                 request_id=request_id,
                 intent=intent,
@@ -167,12 +217,14 @@ class OrchestrateView(APIView):
                 duration_ms=service_duration_ms,
                 status_code=error.status_code,
             )
+
             return api_error_response(error, request_id)
 
         except Exception:
             service_duration_ms = round(
                 (time.monotonic() - service_start) * 1000
             )
+
             log_orchestration(
                 request_id=request_id,
                 intent=intent,
@@ -181,14 +233,19 @@ class OrchestrateView(APIView):
                 duration_ms=service_duration_ms,
                 status_code=500,
             )
+
             return api_error_response(
-                make_api_error("INTERNAL_ERROR", request_id=request_id),
+                make_api_error(
+                    "INTERNAL_ERROR",
+                    request_id=request_id,
+                ),
                 request_id,
             )
 
         service_duration_ms = round(
             (time.monotonic() - service_start) * 1000
         )
+
         log_orchestration(
             request_id=request_id,
             intent=intent,
@@ -208,6 +265,7 @@ class OrchestrateView(APIView):
 
         response = JsonResponse(result, status=200)
         response["X-Request-ID"] = request_id
+
         return response
 
 
@@ -250,8 +308,13 @@ class HealthView(APIView):
                     continue
 
                 port = parsed_url.port
+
                 if port is None:
-                    port = 443 if parsed_url.scheme == "https" else 80
+                    port = (
+                        443
+                        if parsed_url.scheme == "https"
+                        else 80
+                    )
 
                 with socket.create_connection(
                     (parsed_url.hostname, port),
@@ -261,12 +324,16 @@ class HealthView(APIView):
 
             except ValueError:
                 services[service_name] = "unknown"
+
             except OSError:
                 services[service_name] = "down"
 
         status = (
             "ok"
-            if all(value == "up" for value in services.values())
+            if all(
+                value == "up"
+                for value in services.values()
+            )
             else "degraded"
         )
 

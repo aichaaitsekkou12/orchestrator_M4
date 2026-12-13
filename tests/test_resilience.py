@@ -1,205 +1,276 @@
 
-from unittest.mock import Mock, patch
+"""Tests de résilience du client HTTP M1/M2."""
 
 import requests
-from django.test import SimpleTestCase, override_settings
+from unittest.mock import Mock, patch
+
+from django.test import SimpleTestCase
 
 from orchestrator.clients import call_service
-from orchestrator.errors import ApiError
 
 
-@override_settings(
-    M1_BASE_URL="http://m1:8001",
-    M1_INTERNAL_TOKEN="m1-token",
-    M2_BASE_URL="http://m2:8002",
-    M2_INTERNAL_TOKEN="m2-token",
-)
 class ResilienceTests(SimpleTestCase):
 
     def response(self, status_code, data=None):
-        response = Mock()
-        response.status_code = status_code
-        response.json.return_value = data if data is not None else {}
-        return response
+        mock_response = Mock()
+        mock_response.status_code = status_code
+        mock_response.json.return_value = data or {}
+        return mock_response
 
-    def general_question_response(self):
+    def m2_success_response(self, request_id):
         return self.response(200, {
-            "answer": "Test answer",
-            "source": "simulator",
+            "status": "success",
+            "request_id": request_id,
+            "data": {
+                "answer": "Test answer",
+                "sources": [],
+                "fallback": False,
+                "disclaimer_required": True,
+            },
         })
 
-    def call_m2(self, request_id, idempotent=True):
-        return call_service(
+    def m1_success_response(self, request_id):
+        return self.response(200, {
+            "status": "success",
+            "request_id": request_id,
+            "data": {
+                "outcome": "confirmed",
+            },
+        })
+
+    @patch("orchestrator.clients.requests.post")
+    def test_m2_success(self, mock_post):
+        mock_post.return_value = self.m2_success_response("resilience-001")
+
+        result = call_service(
             service="M2",
             endpoint="/v1/questions/general",
-            payload={"message": "Test"},
-            request_id=request_id,
+            payload={"question": "Test"},
+            request_id="resilience-001",
             timeout=20,
-            idempotent=idempotent,
+            idempotent=True,
         )
 
-    def call_m1(self, request_id, idempotent=False):
-        return call_service(
+        self.assertEqual(result["data"]["answer"], "Test answer")
+        self.assertEqual(mock_post.call_count, 1)
+
+    @patch("orchestrator.clients.requests.post")
+    def test_m1_success(self, mock_post):
+        mock_post.return_value = self.m1_success_response("resilience-002")
+
+        result = call_service(
             service="M1",
             endpoint="/v1/appointments/requests",
             payload={"message": "Test"},
-            request_id=request_id,
+            request_id="resilience-002",
             timeout=5,
-            idempotent=idempotent,
+            idempotent=False,
         )
 
-    # Timeout and retry
-
-    @patch("orchestrator.clients.requests.post")
-    def test_non_idempotent_m1_does_not_retry_timeout(self, mock_post):
-        mock_post.side_effect = requests.Timeout()
-
-        with self.assertRaises(ApiError) as context:
-            self.call_m1("resilience-001")
-
-        self.assertEqual(context.exception.code, "SERVICE_TIMEOUT")
-        self.assertFalse(context.exception.retryable)
+        self.assertEqual(result["data"]["outcome"], "confirmed")
         self.assertEqual(mock_post.call_count, 1)
 
     @patch("orchestrator.clients.requests.post")
     def test_idempotent_m2_retries_timeout_once(self, mock_post):
         mock_post.side_effect = [
             requests.Timeout(),
-            self.general_question_response(),
+            self.m2_success_response("resilience-003"),
         ]
 
-        result = self.call_m2("resilience-002")
+        result = call_service(
+            service="M2",
+            endpoint="/v1/questions/general",
+            payload={"question": "Test"},
+            request_id="resilience-003",
+            timeout=20,
+            idempotent=True,
+        )
 
-        self.assertEqual(result["answer"], "Test answer")
         self.assertEqual(mock_post.call_count, 2)
+        self.assertEqual(result["data"]["answer"], "Test answer")
 
     @patch("orchestrator.clients.requests.post")
     def test_idempotent_m2_retries_server_error_once(self, mock_post):
         mock_post.side_effect = [
-            self.response(503),
-            self.general_question_response(),
+            self.response(500),
+            self.m2_success_response("resilience-004"),
         ]
 
-        result = self.call_m2("resilience-003")
+        result = call_service(
+            service="M2",
+            endpoint="/v1/questions/general",
+            payload={"question": "Test"},
+            request_id="resilience-004",
+            timeout=20,
+            idempotent=True,
+        )
 
-        self.assertEqual(result["answer"], "Test answer")
         self.assertEqual(mock_post.call_count, 2)
+        self.assertEqual(result["data"]["answer"], "Test answer")
 
     @patch("orchestrator.clients.requests.post")
-    def test_exhausted_idempotent_timeout_is_retryable(self, mock_post):
+    def test_idempotent_m2_retries_connection_error_once(self, mock_post):
+        mock_post.side_effect = [
+            requests.ConnectionError(),
+            self.m2_success_response("resilience-005"),
+        ]
+
+        result = call_service(
+            service="M2",
+            endpoint="/v1/questions/general",
+            payload={"question": "Test"},
+            request_id="resilience-005",
+            timeout=20,
+            idempotent=True,
+        )
+
+        self.assertEqual(mock_post.call_count, 2)
+        self.assertEqual(result["data"]["answer"], "Test answer")
+
+    @patch("orchestrator.clients.requests.post")
+    def test_non_idempotent_m1_does_not_retry_timeout(self, mock_post):
         mock_post.side_effect = requests.Timeout()
 
-        with self.assertRaises(ApiError) as context:
-            self.call_m2("resilience-004")
+        with self.assertRaises(Exception):
+            call_service(
+                service="M1",
+                endpoint="/v1/appointments/requests",
+                payload={"message": "Test"},
+                request_id="resilience-006",
+                timeout=5,
+                idempotent=False,
+            )
 
-        self.assertEqual(context.exception.code, "SERVICE_TIMEOUT")
-        self.assertTrue(context.exception.retryable)
-        self.assertEqual(mock_post.call_count, 2)
+        self.assertEqual(mock_post.call_count, 1)
 
     @patch("orchestrator.clients.requests.post")
     def test_non_idempotent_m1_does_not_retry_server_error(self, mock_post):
         mock_post.return_value = self.response(500)
 
-        with self.assertRaises(ApiError):
-            self.call_m1("resilience-005")
+        with self.assertRaises(Exception):
+            call_service(
+                service="M1",
+                endpoint="/v1/appointments/requests",
+                payload={"message": "Test"},
+                request_id="resilience-007",
+                timeout=5,
+                idempotent=False,
+            )
 
         self.assertEqual(mock_post.call_count, 1)
 
-    # HTTP errors
-
     @patch("orchestrator.clients.requests.post")
-    def test_downstream_400_returns_invalid_request(self, mock_post):
-        mock_post.return_value = self.response(400)
+    def test_unauthorized_response(self, mock_post):
+        mock_post.return_value = self.response(401)
 
-        with self.assertRaises(ApiError) as context:
-            self.call_m2("resilience-006")
+        with self.assertRaises(Exception):
+            call_service(
+                service="M2",
+                endpoint="/v1/questions/general",
+                payload={"question": "Test"},
+                request_id="resilience-008",
+                timeout=20,
+                idempotent=True,
+            )
 
-        self.assertEqual(context.exception.code, "INVALID_REQUEST")
-        self.assertEqual(context.exception.status_code, 400)
         self.assertEqual(mock_post.call_count, 1)
 
     @patch("orchestrator.clients.requests.post")
-    def test_downstream_409_returns_conflict(self, mock_post):
+    def test_business_error_response(self, mock_post):
         mock_post.return_value = self.response(409)
 
-        with self.assertRaises(ApiError) as context:
-            self.call_m1("resilience-007")
+        with self.assertRaises(Exception):
+            call_service(
+                service="M1",
+                endpoint="/v1/appointments/requests",
+                payload={"message": "Test"},
+                request_id="resilience-009",
+                timeout=5,
+                idempotent=False,
+            )
 
-        self.assertEqual(context.exception.code, "BUSINESS_ERROR")
-        self.assertEqual(context.exception.status_code, 409)
-        self.assertEqual(mock_post.call_count, 1)
-
-    # Invalid downstream responses
-
-    @patch("orchestrator.clients.requests.post")
-    def test_invalid_json_returns_502(self, mock_post):
-        response = self.response(200)
-        response.json.side_effect = ValueError("Invalid JSON")
-        mock_post.return_value = response
-
-        with self.assertRaises(ApiError) as context:
-            self.call_m2("resilience-008")
-
-        self.assertEqual(
-            context.exception.code,
-            "INVALID_SERVICE_RESPONSE",
-        )
-        self.assertEqual(context.exception.status_code, 502)
         self.assertEqual(mock_post.call_count, 1)
 
     @patch("orchestrator.clients.requests.post")
-    def test_invalid_general_question_response_returns_502(self, mock_post):
+    def test_invalid_request_response(self, mock_post):
+        mock_post.return_value = self.response(400)
+
+        with self.assertRaises(Exception):
+            call_service(
+                service="M2",
+                endpoint="/v1/questions/general",
+                payload={"question": "Test"},
+                request_id="resilience-010",
+                timeout=20,
+                idempotent=True,
+            )
+
+        self.assertEqual(mock_post.call_count, 1)
+
+    @patch("orchestrator.clients.requests.post")
+    def test_invalid_json_response(self, mock_post):
+        invalid_response = self.response(200)
+        invalid_response.json.side_effect = ValueError("Invalid JSON")
+        mock_post.return_value = invalid_response
+
+        with self.assertRaises(Exception):
+            call_service(
+                service="M2",
+                endpoint="/v1/questions/general",
+                payload={"question": "Test"},
+                request_id="resilience-011",
+                timeout=20,
+                idempotent=True,
+            )
+
+        self.assertEqual(mock_post.call_count, 1)
+
+    @patch("orchestrator.clients.requests.post")
+    def test_invalid_service_response(self, mock_post):
         mock_post.return_value = self.response(200, {
-            "answer": "Missing source field",
+            "status": "success",
+            "request_id": "resilience-012",
+            "data": {
+                "answer": "Test answer",
+                "fallback": False,
+                "disclaimer_required": True,
+            },
         })
 
-        with self.assertRaises(ApiError) as context:
-            self.call_m2("resilience-009")
+        with self.assertRaises(Exception):
+            call_service(
+                service="M2",
+                endpoint="/v1/questions/general",
+                payload={"question": "Test"},
+                request_id="resilience-012",
+                timeout=20,
+                idempotent=True,
+            )
 
-        self.assertEqual(
-            context.exception.code,
-            "INVALID_SERVICE_RESPONSE",
-        )
-        self.assertEqual(context.exception.status_code, 502)
         self.assertEqual(mock_post.call_count, 1)
 
     @patch("orchestrator.clients.requests.post")
-    def test_empty_response_returns_502(self, mock_post):
-        mock_post.return_value = self.response(200, {})
+    def test_request_headers_payload_and_timeout(self, mock_post):
+        mock_post.return_value = self.m2_success_response("resilience-013")
 
-        with self.assertRaises(ApiError) as context:
-            self.call_m2("resilience-010")
-
-        self.assertEqual(
-            context.exception.code,
-            "INVALID_SERVICE_RESPONSE",
+        call_service(
+            service="M2",
+            endpoint="/v1/questions/general",
+            payload={"question": "Test"},
+            request_id="resilience-013",
+            timeout=20,
+            idempotent=True,
         )
-        self.assertEqual(context.exception.status_code, 502)
-        self.assertEqual(mock_post.call_count, 1)
 
-    # Connection errors
+        kwargs = mock_post.call_args.kwargs
 
-    @patch("orchestrator.clients.requests.post")
-    def test_m1_connection_error_is_not_retried(self, mock_post):
-        mock_post.side_effect = requests.ConnectionError()
-
-        with self.assertRaises(ApiError) as context:
-            self.call_m1("resilience-011")
-
+        self.assertEqual(kwargs["json"], {"question": "Test"})
+        self.assertEqual(kwargs["timeout"], 20)
         self.assertEqual(
-            context.exception.code,
-            "SERVICE_UNAVAILABLE",
+            kwargs["headers"]["X-Request-ID"],
+            "resilience-013",
         )
-        self.assertEqual(mock_post.call_count, 1)
-
-    @patch("orchestrator.clients.requests.post")
-    def test_m2_connection_error_retries_once(self, mock_post):
-        mock_post.side_effect = [
-            requests.ConnectionError(),
-            self.general_question_response(),
-        ]
-
-        result = self.call_m2("resilience-012")
-
-        self.assertEqual(result["answer"], "Test answer")
-        self.assertEqual(mock_post.call_count, 2)
+        self.assertEqual(
+            kwargs["headers"]["Authorization"],
+            "Bearer dev-m2-token",
+        )

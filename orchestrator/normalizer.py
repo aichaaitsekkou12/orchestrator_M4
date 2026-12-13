@@ -5,22 +5,31 @@ import time
 
 
 def normalize_response(request_id, intent, service, data, start_time):
+    response_type = "answer"
+
     if intent == "appointment":
         response_type = "appointment"
-    elif intent == "image_generation":
-        response_type = "image"
-    elif isinstance(data, dict) and data.get("state") == "in_progress":
-        response_type = "question"
-    elif (
-        isinstance(data, dict)
-        and data.get("state") in {"final", "emergency"}
-    ):
-        response_type = "diagnosis"
-    else:
-        response_type = "answer"
+
+    elif intent == "symptom_question":
+        diagnosis_data = (
+            data.get("data", {})
+            if isinstance(data, dict)
+            else {}
+        )
+
+        diagnosis_state = (
+            diagnosis_data.get("state")
+            if isinstance(diagnosis_data, dict)
+            else None
+        )
+
+        if diagnosis_state == "in_progress":
+            response_type = "question"
+        elif diagnosis_state in {"final", "emergency"}:
+            response_type = "diagnosis"
 
     service_names = {
-        "M1": "medical-appointment-image-service",
+        "M1": "medical-appointment-service",
         "M2": "medical-knowledge-service",
     }
 
@@ -31,5 +40,7 @@ def normalize_response(request_id, intent, service, data, start_time):
         "service": service_names.get(service, service),
         "type": response_type,
         "data": data,
-        "duration_ms": round((time.monotonic() - start_time) * 1000),
+        "duration_ms": round(
+            (time.monotonic() - start_time) * 1000
+        ),
     }

@@ -1,7 +1,10 @@
 ﻿import os
 from pathlib import Path
+from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+
+load_dotenv(BASE_DIR / ".env")
 
 DEBUG = os.getenv("DJANGO_DEBUG", "0") == "1"
 SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", "")
@@ -72,7 +75,7 @@ M2_BASE_URL = os.getenv("M2_BASE_URL", "http://m2:8002")
 M2_INTERNAL_TOKEN = os.getenv("M2_INTERNAL_TOKEN", "")
 
 M1_TIMEOUT_S = float(os.getenv("M1_TIMEOUT_S", "5"))
-M1_IMAGE_TIMEOUT_S = float(os.getenv("M1_IMAGE_TIMEOUT_S", "60"))
+
 M2_GENERAL_TIMEOUT_S = float(os.getenv("M2_GENERAL_TIMEOUT_S", "20"))
 M2_DIAGNOSIS_TIMEOUT_S = float(os.getenv("M2_DIAGNOSIS_TIMEOUT_S", "10"))
 
