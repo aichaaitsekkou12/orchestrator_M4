@@ -1,3 +1,4 @@
+
 from django.test import SimpleTestCase
 from orchestrator.serializers import OrchestrationRequestSerializer
 
@@ -31,8 +32,18 @@ class OrchestrationRequestSerializerTests(SimpleTestCase):
         self.assertFalse(serializer.is_valid())
         self.assertIn("request_id", serializer.errors)
 
-    def test_invalid_intent(self):
+    def test_unconfigured_intent_is_accepted_by_serializer(self):
         data = {**self.valid_data, "intent": "invalid_intent"}
+        serializer = OrchestrationRequestSerializer(data=data)
+
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+        self.assertEqual(
+            serializer.validated_data["intent"],
+            "invalid_intent",
+        )
+
+    def test_blank_intent_is_rejected(self):
+        data = {**self.valid_data, "intent": ""}
         serializer = OrchestrationRequestSerializer(data=data)
 
         self.assertFalse(serializer.is_valid())

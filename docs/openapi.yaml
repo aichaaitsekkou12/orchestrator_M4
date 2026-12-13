@@ -1,4 +1,5 @@
-﻿openapi: 3.0.3
+﻿
+openapi: 3.0.3
 
 info:
   title: M4 Medical Backend Orchestrator API
@@ -30,6 +31,7 @@ paths:
                     enum: [ok, degraded]
                   services:
                     type: object
+                    required: [m1, m2]
                     properties:
                       m1:
                         type: string
@@ -52,9 +54,7 @@ paths:
             application/json:
               schema:
                 type: object
-                required:
-                  - version
-                  - routes
+                required: [version, routes]
                 properties:
                   version:
                     type: string
@@ -104,29 +104,24 @@ paths:
           application/json:
             schema:
               type: object
-              required:
-                - request_id
-                - intent
-                - message
+              required: [request_id, intent, message]
               properties:
                 request_id:
                   type: string
                   maxLength: 255
                 intent:
                   type: string
-                  enum:
-                    - appointment
-                    - image_generation
-                    - symptom_question
-                    - general_question
-                    - unknown
+                  minLength: 1
+                  description: >
+                    Supported default intents are appointment, image_generation,
+                    symptom_question, general_question and unknown.
+                    Additional configured intents may also be accepted.
                 message:
                   type: string
                   minLength: 1
                   maxLength: 2000
                 parameters:
                   type: object
-                  default: {}
                 intent_confidence:
                   type: number
                   minimum: 0
@@ -135,13 +130,9 @@ paths:
                   type: string
                   minLength: 1
                   maxLength: 4096
-                  description: Required together with answer for symptom_question continuation.
                 answer:
                   type: object
-                  description: Required together with diagnosis_state for symptom_question continuation.
-                  required:
-                    - question_id
-                    - value
+                  required: [question_id, value]
                   properties:
                     question_id:
                       type: string
@@ -149,8 +140,9 @@ paths:
                     value: {}
                   additionalProperties: true
               description: >
-                diagnosis_state and answer must be provided together and
-                are allowed only when intent is symptom_question.
+                diagnosis_state and answer must be provided together
+                and are allowed only for symptom_question.
+
       responses:
         '200':
           description: Successfully normalized downstream response
@@ -165,6 +157,7 @@ paths:
                   - service
                   - type
                   - data
+                  - duration_ms
                 properties:
                   status:
                     type: string
@@ -176,11 +169,11 @@ paths:
                   service:
                     type: string
                     enum:
-                      - medical-appointment-image-service
+                      - medical-appointment-service
                       - medical-knowledge-service
                   type:
                     type: string
-                    enum: [appointment, image, answer, question, diagnosis, clarification]
+                    enum: [appointment, answer, question, diagnosis]
                   data:
                     type: object
                     additionalProperties: true
@@ -194,49 +187,42 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-
         '401':
           description: Unauthorized
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-
         '409':
-          description: Downstream conflict
+          description: Downstream business conflict
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-
         '422':
           description: Intent is not routable
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-
         '500':
           description: Internal server error
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-
         '502':
           description: Invalid downstream service response
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-
         '503':
           description: Downstream service unavailable
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-
         '504':
           description: Downstream service timeout
           content:
@@ -254,10 +240,7 @@ components:
   schemas:
     ErrorResponse:
       type: object
-      required:
-        - status
-        - request_id
-        - error
+      required: [status, request_id, error]
       properties:
         status:
           type: string
@@ -266,11 +249,7 @@ components:
           type: string
         error:
           type: object
-          required:
-            - code
-            - message
-            - retryable
-            - details
+          required: [code, message, retryable, details]
           properties:
             code:
               type: string

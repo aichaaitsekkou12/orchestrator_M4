@@ -121,28 +121,6 @@ class OrchestrateView(APIView):
 
         request_id = get_request_id(request, request_payload)
 
-        header_request_id = request.headers.get(
-            "X-Request-ID", ""
-        ).strip()
-
-        body_request_id = (
-            request_payload.get("request_id")
-            if request_payload else None
-        )
-
-        if (
-            header_request_id
-            and body_request_id
-            and header_request_id != body_request_id
-        ):
-            return api_error_response(
-                make_api_error(
-                    "INVALID_REQUEST",
-                    request_id=header_request_id,
-                ),
-                header_request_id,
-            )
-
         start_time = time.monotonic()
 
         serializer = OrchestrationRequestSerializer(

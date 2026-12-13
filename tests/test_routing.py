@@ -1,5 +1,6 @@
 
 import json
+
 from unittest.mock import patch
 
 from django.test import SimpleTestCase, override_settings
@@ -186,8 +187,11 @@ class RoutingDispatchTests(SimpleTestCase):
     @patch("orchestrator.views.call_service")
     def test_appointment_dispatches_to_m1(self, mock_call):
         mock_call.return_value = {
-            "status": "pending",
-            "message": "Demande reçue",
+            "status": "success",
+            "request_id": "routing-test-001",
+            "data": {
+                "outcome": "confirmed",
+            },
         }
 
         response = self.send_request("appointment")
@@ -210,9 +214,19 @@ class RoutingDispatchTests(SimpleTestCase):
     @patch("orchestrator.views.call_service")
     def test_symptom_question_dispatches_to_m2(self, mock_call):
         mock_call.return_value = {
-            "state": "in_progress",
-            "diagnosis_state": "STATE-001",
-            "answer": "Depuis quand ?",
+            "status": "success",
+            "request_id": "routing-test-001",
+            "data": {
+                "state": "in_progress",
+                "diagnosis_state": "STATE-001",
+                "next_question": {
+                    "text": "Depuis quand ?",
+                },
+                "hypotheses": [],
+                "probabilities_calibrated": False,
+                "questions_asked": 1,
+                "disclaimer_required": True,
+            },
         }
 
         response = self.send_request(
@@ -237,8 +251,14 @@ class RoutingDispatchTests(SimpleTestCase):
     @patch("orchestrator.views.call_service")
     def test_general_question_dispatches_to_m2(self, mock_call):
         mock_call.return_value = {
-            "answer": "Réponse générale",
-            "source": "simulator",
+            "status": "success",
+            "request_id": "routing-test-001",
+            "data": {
+                "answer": "Réponse générale",
+                "sources": [],
+                "fallback": False,
+                "disclaimer_required": True,
+            },
         }
 
         response = self.send_request("general_question")
@@ -266,6 +286,64 @@ class RoutingDispatchTests(SimpleTestCase):
             "INTENT_NOT_ROUTABLE",
         )
 
+    @patch("orchestrator.views.call_service")
+    def test_unconfigured_intent_returns_422(self, mock_call):
+        response = self.send_request("image_generation")
+
+        self.assertEqual(response.status_code, 422)
+        mock_call.assert_not_called()
+
+        body = json.loads(response.content)
+        self.assertEqual(
+            body["error"]["code"],
+            "INTENT_NOT_ROUTABLE",
+        )
+
+    @patch("orchestrator.views.call_service")
+    def test_header_request_id_overrides_body(self, mock_call):
+        mock_call.return_value = {
+            "status": "success",
+            "request_id": "header-request-001",
+            "data": {
+                "answer": "Réponse générale",
+                "sources": [],
+                "fallback": False,
+                "disclaimer_required": True,
+            },
+        }
+
+        payload = {
+            "request_id": "body-request-001",
+            "intent": "general_question",
+            "message": "Test message",
+            "parameters": {},
+        }
+
+        request = self.factory.post(
+            "/v1/orchestrate",
+            payload,
+            format="json",
+            HTTP_X_INTERNAL_TOKEN="dev-internal-token",
+            HTTP_X_REQUEST_ID="header-request-001",
+        )
+
+        response = self.view(request)
+
+        self.assertEqual(response.status_code, 200)
+
+        kwargs = mock_call.call_args.kwargs
+        self.assertEqual(
+            kwargs["request_id"],
+            "header-request-001",
+        )
+        self.assertEqual(
+            kwargs["payload"]["request_id"],
+            "header-request-001",
+        )
+
+        body = json.loads(response.content)
+        self.assertEqual(body["request_id"], "header-request-001")
+
 
 class DynamicIntentSerializerTests(SimpleTestCase):
 
@@ -280,20 +358,10 @@ class DynamicIntentSerializerTests(SimpleTestCase):
             "message": "What is a medical FAQ?",
         }
 
-        configured_route = {
-            "intent": "medical_faq",
-            "service": "M2",
-            "endpoint": "/v1/questions/general",
-        }
+        serializer = OrchestrationRequestSerializer(data=payload)
+        self.assertTrue(serializer.is_valid(), serializer.errors)
 
-        with patch(
-            "orchestrator.serializers.get_route",
-            return_value=configured_route,
-        ):
-            serializer = OrchestrationRequestSerializer(data=payload)
-            self.assertTrue(serializer.is_valid(), serializer.errors)
-
-    def test_unconfigured_intent_is_rejected(self):
+    def test_unconfigured_intent_is_accepted_by_serializer(self):
         from orchestrator.serializers import (
             OrchestrationRequestSerializer,
         )
@@ -305,9 +373,7 @@ class DynamicIntentSerializerTests(SimpleTestCase):
         }
 
         serializer = OrchestrationRequestSerializer(data=payload)
-
-        self.assertFalse(serializer.is_valid())
-        self.assertIn("intent", serializer.errors)
+        self.assertTrue(serializer.is_valid(), serializer.errors)
 
     def test_unknown_intent_is_accepted_by_serializer(self):
         from orchestrator.serializers import (

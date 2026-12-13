@@ -14,7 +14,6 @@ TOKEN = os.getenv("M1_INTERNAL_TOKEN", "dev-m1-token")
 class M1Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
-        # Lire le corps avant de vérifier le chemin.
         try:
             length = int(self.headers.get("Content-Length", "0"))
             raw_body = self.rfile.read(length)
@@ -32,54 +31,59 @@ class M1Handler(BaseHTTPRequestHandler):
         except (ValueError, json.JSONDecodeError):
             return self.respond(400, {"error": "INVALID_JSON"})
 
-        request_id = self.headers.get("X-Request-ID", "")
+        if not isinstance(payload, dict):
+            return self.respond(400, {"error": "INVALID_REQUEST"})
+
+        # L'en-tête X-Request-ID est prioritaire sur le body.
+        request_id = (
+            self.headers.get("X-Request-ID")
+            or payload.get("request_id")
+            or ""
+        )
+
         scenario = self.headers.get("X-Simulator-Scenario", "")
 
         # Scénarios d'erreurs réservés aux tests.
         if scenario == "unavailable":
-            return self.respond(
-                503,
-                {"error": "SIMULATED_UNAVAILABLE"},
-            )
+            return self.respond(503, {"error": "SIMULATED_UNAVAILABLE"})
 
         if scenario == "server_error":
-            return self.respond(
-                500,
-                {"error": "SIMULATED_SERVER_ERROR"},
-            )
+            return self.respond(500, {"error": "SIMULATED_SERVER_ERROR"})
 
         if scenario == "invalid_json":
-            return self.respond_raw(200, b"NOT-JSON")
+            return self.respond_raw(200, b"NOT-JSON", request_id)
 
         if scenario == "invalid_response":
             return self.respond(200, {}, request_id)
 
         if scenario == "timeout":
-            # Dépasse le timeout M1 configuré à 5 secondes.
             time.sleep(6)
 
-        # Simulation normale d'une demande de rendez-vous.
+        # Simulation des trois résultats métier autorisés par le contrat M1.
         message = str(payload.get("message", "")).lower()
 
-        if "annul" in message:
-            result = {
-                "status": "cancelled",
-                "message": "Demande de rendez-vous simulée annulée.",
-            }
+        if "confirm" in message:
+            outcome = "confirmed"
+            description = "Rendez-vous simulé confirmé."
 
-        elif "confirm" in message:
-            result = {
-                "status": "confirmed",
-                "message": "Rendez-vous simulé confirmé.",
-            }
+        elif "unavailable" in message or "indisponible" in message:
+            outcome = "slot_unavailable"
+            description = "Aucun créneau disponible."
 
         else:
-            result = {
-                "status": "pending",
-                "message": "Demande de rendez-vous simulée reçue.",
-            }
+            outcome = "needs_information"
+            description = "Des informations supplémentaires sont nécessaires."
 
-        return self.respond(200, result, request_id)
+        response = {
+            "status": "success",
+            "request_id": request_id,
+            "data": {
+                "outcome": outcome,
+                "message": description,
+            },
+        }
+
+        return self.respond(200, response, request_id)
 
     def respond(self, status, data, request_id=""):
         body = json.dumps(
@@ -113,7 +117,7 @@ class M1Handler(BaseHTTPRequestHandler):
         try:
             self.wfile.write(body)
         except (BrokenPipeError, ConnectionResetError):
-            # Le client a pu fermer la connexion après un timeout.
+            # Le client peut fermer la connexion après un timeout.
             pass
 
     def log_message(self, format, *args):

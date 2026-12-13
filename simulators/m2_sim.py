@@ -34,7 +34,11 @@ class M2Handler(BaseHTTPRequestHandler):
         except (ValueError, json.JSONDecodeError):
             return self.respond(400, {"error": "INVALID_JSON"})
 
-        request_id = self.headers.get("X-Request-ID", "")
+        request_id = (
+            self.headers.get("X-Request-ID")
+            or payload.get("request_id")
+            or ""
+        )
         scenario = self.headers.get("X-Simulator-Scenario", "")
 
         if scenario == "unavailable":
@@ -44,7 +48,7 @@ class M2Handler(BaseHTTPRequestHandler):
             return self.respond(500, {"error": "SIMULATED_SERVER_ERROR"})
 
         if scenario == "invalid_json":
-            return self.respond_raw(200, b"NOT-JSON")
+            return self.respond_raw(200, b"NOT-JSON", request_id)
 
         if scenario == "invalid_response":
             return self.respond(200, {}, request_id)
@@ -55,18 +59,21 @@ class M2Handler(BaseHTTPRequestHandler):
 
         if path == "/v1/questions/general":
             return self.respond(200, {
-                "answer": "Reponse generale simulee par M2.",
-                "source": "simulator",
+                "status": "success",
+                "request_id": request_id,
+                "data": {
+                    "answer": "Reponse generale simulee par M2.",
+                    "sources": [],
+                    "fallback": False,
+                    "disclaimer_required": True,
+                },
             }, request_id)
 
         return self.handle_diagnosis(payload, scenario, request_id)
 
     def handle_diagnosis(self, payload, scenario, request_id):
-        symptom = str(
-            payload.get("symptom", payload.get("message", ""))
-        ).lower()
+        symptom = str(payload.get("symptom", "")).lower()
 
-        # Scenario de test uniquement, sans decision medicale reelle.
         emergency_terms = (
             "chest pain",
             "douleur thoracique",
@@ -74,16 +81,25 @@ class M2Handler(BaseHTTPRequestHandler):
             "douleur à la poitrine",
         )
 
+        # Scénario d'urgence simulé uniquement pour tester le transport.
         if scenario == "emergency" or any(
             term in symptom for term in emergency_terms
         ):
-            return self.respond(200, {
+            data = {
                 "state": "emergency",
-                "diagnosis_state": payload.get(
-                    "diagnosis_state",
-                    "SIMULATED-EMERGENCY-STATE",
+                "hypotheses": [],
+                "probabilities_calibrated": False,
+                "questions_asked": 0,
+                "disclaimer_required": True,
+                "emergency_message": (
+                    "Scénario d'urgence simulé. "
+                    "Contactez les services d'urgence."
                 ),
-                "answer": "Scenario d'urgence simule pour les tests M4.",
+            }
+            return self.respond(200, {
+                "status": "success",
+                "request_id": request_id,
+                "data": data,
             }, request_id)
 
         current_state = payload.get("diagnosis_state")
@@ -92,31 +108,52 @@ class M2Handler(BaseHTTPRequestHandler):
             data = {
                 "state": "in_progress",
                 "diagnosis_state": STATE_1,
-                "answer": "Depuis quand ressentez-vous ces symptomes ?",
+                "next_question": {
+                    "question_id": "Q1",
+                    "text": "Depuis quand ressentez-vous ces symptômes ?",
+                },
+                "hypotheses": [],
+                "probabilities_calibrated": False,
+                "questions_asked": 1,
+                "disclaimer_required": True,
             }
+
         elif current_state == STATE_1:
             data = {
                 "state": "in_progress",
                 "diagnosis_state": STATE_2,
-                "answer": "Les symptomes sont-ils continus ou intermittents ?",
+                "next_question": {
+                    "question_id": "Q2",
+                    "text": "Les symptômes sont-ils continus ou intermittents ?",
+                },
+                "hypotheses": [],
+                "probabilities_calibrated": False,
+                "questions_asked": 2,
+                "disclaimer_required": True,
             }
-        elif current_state == STATE_2:
-            data = {
-                "state": "final",
-                "diagnosis_state": STATE_2,
-                "answer": "Fin du scenario de diagnostic simule.",
-            }
+
         else:
             data = {
                 "state": "final",
-                "diagnosis_state": current_state,
-                "answer": "Fin du scenario de diagnostic simule.",
+                "hypotheses": [],
+                "probabilities_calibrated": False,
+                "questions_asked": 2,
+                "stop_reason": "SIMULATION_COMPLETED",
+                "disclaimer_required": True,
             }
 
-        return self.respond(200, data, request_id)
+        return self.respond(200, {
+            "status": "success",
+            "request_id": request_id,
+            "data": data,
+        }, request_id)
 
     def respond(self, status, data, request_id=""):
-        body = json.dumps(data, ensure_ascii=False).encode("utf-8")
+        body = json.dumps(
+            data,
+            ensure_ascii=False,
+        ).encode("utf-8")
+
         return self.respond_raw(
             status,
             body,
@@ -146,9 +183,10 @@ class M2Handler(BaseHTTPRequestHandler):
             pass
 
     def log_message(self, format, *args):
+        # Ne pas journaliser le contenu des requêtes.
         pass
 
 
 if __name__ == "__main__":
-    print(f"Simulateur M2 demarre sur http://{HOST}:{PORT}")
+    print(f"Simulateur M2 démarré sur http://{HOST}:{PORT}")
     HTTPServer((HOST, PORT), M2Handler).serve_forever()
